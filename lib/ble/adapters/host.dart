@@ -34,6 +34,7 @@ import 'package:flutter/foundation.dart' show ValueListenable, ValueNotifier;
 
 import '../../data/db.dart';
 import '../../data/models.dart';
+import '../../gateway/strapd_gateway.dart';
 import '../../sync/reset_gate.dart';
 import '_registry.dart' show DeviceCategory, TimeAnchor;
 import 'adapter.dart';
@@ -715,6 +716,10 @@ class BandHost {
   }) async {
     try {
       _refuseDuringReset();
+      // Gateway: outbox first, so a record the band trims after this commit
+      // is already safe for strapd. No-op unless a server is configured.
+      await StrapdGateway.instance.enqueue(raws,
+          deviceFamily: deviceFamily ?? adapter.id, deviceId: deviceId);
       await LocalDb.commitSyncBatch(
         raws,
         samples,
@@ -726,6 +731,7 @@ class BandHost {
         onCheckpoint: onLog,
         resetGeneration: _resetGeneration,
       );
+      unawaited(StrapdGateway.instance.kick());
     } catch (e) {
       onLog('[${adapter.id}] native commit failed: $e');
       rethrow;

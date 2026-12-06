@@ -1,4 +1,5 @@
 import '../../l10n/display_text.dart';
+import '../../gateway/strapd_settings_screen.dart';
 import 'step_calibration.dart';
 // Settings, and editing the profile.
 //
@@ -855,6 +856,11 @@ class MoreSettingsView extends StatelessWidget {
                           'Teaches the strap your own walking, so its step count '
                               'fits you. Nothing leaves the device',
                       onTap: () => goto(c, const StepCalibrationScreen())),
+                  // Pulseline fork: copy band records to a self-hosted strapd
+                  // so desktop and web fronts share the phone's numbers.
+                  SetRow(LucideIcons.server, C.indigo, 'Pulseline server',
+                      sub: 'Send band records to your own strapd for desktop and web',
+                      onTap: () => goto(c, const StrapdSettingsScreen())),
                 ]),
                 settingsGroup(c, l?.settingsGroupPrivacy ?? 'Privacy', [
                   SetRow(LucideIcons.bug, C.orange,
