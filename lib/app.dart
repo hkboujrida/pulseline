@@ -105,6 +105,10 @@ class _OpenStrapAppState extends State<OpenStrapApp> with WidgetsBindingObserver
       // delivering whenever the OS feels like it is worse than one that is
       // honest about when it fires.
       unawaited(app.runBackupIfDue());
+      // Typed data (journal, labs, meds, ...) syncs to strapd on foreground:
+      // one round, then re-derive the days a synced row feeds. Self-gates on
+      // a configured server; errors are logged inside, never thrown.
+      unawaited(app.runTypedDataSync());
       // Re-publish the widget snapshot. `has_data` is decided WHEN THE
       // SNAPSHOT IS WRITTEN (WidgetService.push evaluates isStale there), and
       // the widget process never runs Dart — so a snapshot written while fresh

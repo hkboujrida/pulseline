@@ -22,6 +22,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite/sqflite.dart';
 
 import '../data/models.dart' show RawRecord;
+import 'strapd_sync.dart';
 
 class StrapdStatus {
   const StrapdStatus({
@@ -167,6 +168,10 @@ class StrapdGateway {
         _failures = 0;
         _changes.add(null);
       }
+      // The band bytes are in the hub's hands; ride the same moment with a
+      // typed-data round. Never blocks or fails kick: the round self-gates on
+      // its own config and swallows its own errors.
+      unawaited(StrapdSync.instance.round());
     } catch (e) {
       _failures++;
       debugPrint('[strapd] upload failed ($_failures): $e');

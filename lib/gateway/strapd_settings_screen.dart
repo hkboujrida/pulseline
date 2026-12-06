@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../ui2/screens/metric_detail.dart' show detailScaffold;
 import '../ui2/ui2.dart';
 import 'strapd_gateway.dart';
+import 'strapd_sync.dart';
 
 class StrapdSettingsScreen extends StatefulWidget {
   const StrapdSettingsScreen({super.key});
@@ -22,6 +23,11 @@ class _StrapdSettingsScreenState extends State<StrapdSettingsScreen> {
   String? _test;
   bool _busy = false;
   StreamSubscription<void>? _sub;
+  // Typed-data sync, read out of prefs + the last round's result.
+  int? _lastSyncMs;
+  int _blockedDeletes = 0;
+  SyncRoundResult? _syncRound;
+  StreamSubscription<void>? _syncSub;
 
   @override
   void initState() {
@@ -32,17 +38,27 @@ class _StrapdSettingsScreenState extends State<StrapdSettingsScreen> {
       if (mounted) setState(() {});
     });
     _sub = StrapdGateway.instance.changes.listen((_) => _refresh());
+    _syncSub = StrapdSync.instance.changes.listen((_) => _refresh());
     _refresh();
   }
 
   Future<void> _refresh() async {
     final s = await StrapdGateway.instance.status();
-    if (mounted) setState(() => _status = s);
+    final prefs = await SharedPreferences.getInstance();
+    if (mounted) {
+      setState(() {
+        _status = s;
+        _lastSyncMs = prefs.getInt(StrapdSync.kLastSyncPref);
+        _blockedDeletes = prefs.getInt(StrapdSync.kBlockedPref) ?? 0;
+        _syncRound = StrapdSync.instance.lastRound;
+      });
+    }
   }
 
   @override
   void dispose() {
     _sub?.cancel();
+    _syncSub?.cancel();
     _url.dispose();
     _token.dispose();
     super.dispose();
@@ -76,6 +92,17 @@ class _StrapdSettingsScreenState extends State<StrapdSettingsScreen> {
         _test = 'Disconnected. Nothing more is queued or sent.';
         await _refresh();
       });
+
+  /// The mass-delete guard held deletions back; the user confirmed them.
+  Future<void> _deleteOnServerToo() => _run(() async {
+        await StrapdSync.instance.round(allowMassDelete: true);
+        await _refresh();
+      });
+
+  String _clock(int ms) {
+    final d = DateTime.fromMillisecondsSinceEpoch(ms);
+    return '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+  }
 
   @override
   Widget build(BuildContext c) {
@@ -129,6 +156,31 @@ class _StrapdSettingsScreenState extends State<StrapdSettingsScreen> {
         if (s.configured && s.lastError != null) ...[
           const SizedBox(height: S.x2),
           Text('Last error: ${s.lastError}', style: F.cap.copyWith(color: p.ink3)),
+        ],
+        if (s.configured) ...[
+          const SizedBox(height: S.x2),
+          Text(
+            'Typed data: last synced '
+            '${_lastSyncMs == null ? 'never' : _clock(_lastSyncMs!)}',
+            style: F.body.copyWith(color: p.ink),
+          ),
+          if ((_syncRound?.conflicts ?? 0) > 0) ...[
+            const SizedBox(height: S.x2),
+            Text('${_syncRound!.conflicts} conflicts kept',
+                style: F.cap.copyWith(color: p.ink2)),
+          ],
+          if (_blockedDeletes > 0) ...[
+            const SizedBox(height: S.x2),
+            Text(
+              '$_blockedDeletes deletions held back: this phone deleted many '
+              'entries at once',
+              style: F.cap.copyWith(color: p.on(C.red)),
+            ),
+            TextButton(
+              onPressed: _busy ? null : _deleteOnServerToo,
+              child: const Text('Delete them on the server too'),
+            ),
+          ],
         ],
         if (s.configured && s.pending > 0) ...[
           const SizedBox(height: S.x3),

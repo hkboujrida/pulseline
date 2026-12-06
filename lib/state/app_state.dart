@@ -72,6 +72,7 @@ import '../compute/inputs/measurement_inputs.dart'
         profileWithoutStaleWeighing;
 import '../compute/profile.dart';
 import '../data/day_label.dart';
+import '../gateway/strapd_sync.dart';
 import '../data/journal_fields.dart'
     show JournalMetricValue, kJournalFieldsByKey;
 import '../data/med_store.dart' show MedDb, MedDef;
@@ -1909,6 +1910,7 @@ class AppState extends ChangeNotifier {
     // its own failures, and one that stopped before the reconcile has
     // reconciled nothing. [retryInit] reaches it again.
     _initDone = _init();
+    _typedDataSyncSub = StrapdSync.instance.results.listen(_onTypedDataSynced);
     // Notification taps → request a tab switch (the shell listens to navRequest).
     _tapSub = NotificationService.instance.taps.listen(_handleTapRoute);
     unawaited(NotificationService.instance.consumeLaunchRoute());
@@ -2023,6 +2025,7 @@ class AppState extends ChangeNotifier {
 
   @override
   void dispose() {
+    _typedDataSyncSub?.cancel();
     _deriveCoordinator.cancelActivityReviewRetry();
     if (IosShortcutSync.foregroundSync == syncForShortcut) {
       IosShortcutSync.foregroundSync = null;
@@ -2616,6 +2619,32 @@ class AppState extends ChangeNotifier {
       bumpInsights();
     } catch (e) {
       _log('[derive] wearable re-derive failed: $e');
+    }
+  }
+
+  /// One typed-data sync round against strapd (journal, labs, meds, ... —
+  /// see lib/gateway/strapd_sync.dart), fired unawaited from the foreground
+  /// resume in app.dart. The re-derive of the days it touched happens in
+  /// [_onTypedDataSynced], which hears every round, including the gateway's.
+  /// Never blocks the UI and never throws: a round with no configured server
+  /// is a no-op (ran:false) and any failure is logged here.
+  Future<void> runTypedDataSync() async {
+    try {
+      final r = await StrapdSync.instance.round();
+      if (r.error != null) _log('[strapd] typed-data sync failed: ${r.error}');
+    } catch (e) {
+      _log('[strapd] typed-data sync failed: $e');
+    }
+  }
+
+  StreamSubscription<SyncRoundResult>? _typedDataSyncSub;
+
+  Future<void> _onTypedDataSynced(SyncRoundResult r) async {
+    if (r.rederiveDays.isEmpty) return;
+    try {
+      await rederiveDays(r.rederiveDays);
+    } catch (e) {
+      _log('[strapd] re-derive after sync failed: $e');
     }
   }
 
