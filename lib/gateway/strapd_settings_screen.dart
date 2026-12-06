@@ -100,7 +100,7 @@ class _StrapdSettingsScreenState extends State<StrapdSettingsScreen> {
         style: F.cap.copyWith(color: p.ink2, height: 1.5),
       ),
       const SizedBox(height: S.x5),
-      _field(c, _url, 'SERVER URL', 'https://laptop.tailnet.ts.net:8790', TextInputType.url),
+      _field(c, _url, 'SERVER URL', 'http://omarchy.local:8790', TextInputType.url),
       const SizedBox(height: S.x4),
       _field(c, _token, 'TOKEN', 'STRAPD_TOKEN from the server', TextInputType.visiblePassword,
           obscure: true),

@@ -1,9 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Cleartext only to this phone's own loopback, for strapd over `adb reverse`
-     during development. Every other host stays HTTPS-only (tailscale serve). -->
+<!-- Cleartext only where strapd runs: this phone's loopback (adb reverse, for
+     development) and the laptop on the home LAN by its mDNS name. ufw on the
+     laptop admits the home subnet only. Every other host stays HTTPS-only. -->
 <network-security-config>
     <domain-config cleartextTrafficPermitted="true">
         <domain includeSubdomains="false">127.0.0.1</domain>
         <domain includeSubdomains="false">localhost</domain>
+        <domain includeSubdomains="false">omarchy.local</domain>
     </domain-config>
 </network-security-config>
