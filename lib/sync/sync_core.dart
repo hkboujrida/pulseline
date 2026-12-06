@@ -16,6 +16,8 @@ import 'dart:convert';
 import 'package:crypto/crypto.dart';
 import 'package:sqflite/sqflite.dart';
 
+import '../data/day_label.dart' show dayLabelOf;
+
 /// Canonical JSON: compact encoding with map keys sorted recursively, so two
 /// equal values produce byte-identical strings no matter what order the writer
 /// inserted keys in. This is what makes a row hashable — the same row read
@@ -354,3 +356,42 @@ Future<void> markSynced(
     );
   }
 }
+
+/// Day labels whose derivation depends on one of [changes]: the phone
+/// re-derives them after a round, strapd after applying a device's changes.
+/// A delete carries no row, but in the day-keyed tables the day is the first
+/// key column, and removing a nap or an override changes that
+/// day just as much as adding one. A deleted session names no day (its key
+/// is an id); the day keeps its derived values until it is next derived.
+Set<String> rederiveDaysOf(Iterable<SyncChange> changes) {
+  final days = <String>{};
+  for (final c in changes) {
+    final row = c.row;
+    if (row == null) {
+      const dayKeyed = {'sleep_override', 'sleep_nap', 'journal_metric'};
+      final d = c.pk.isEmpty ? null : c.pk.first;
+      if (dayKeyed.contains(c.table) && d is String) days.add(d);
+      continue;
+    }
+    if (c.table == 'sleep_override' || c.table == 'sleep_nap') {
+      final d = row['day_id'];
+      if (d is String) days.add(d);
+    } else if (c.table == 'journal_metric') {
+      final d = row['date'];
+      if (d is String) days.add(d);
+    } else if (c.table == 'sessions') {
+      final ts = row['start_ts'];
+      if (ts is num) {
+        // The session's LOCAL start day — the same day-label rule every
+        // other day key in the app follows (data/day_label.dart).
+        days.add(
+          dayLabelOf(
+            DateTime.fromMillisecondsSinceEpoch(ts.toInt() * 1000),
+          ),
+        );
+      }
+    }
+  }
+  return days;
+}
+

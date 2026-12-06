@@ -20,7 +20,6 @@ import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite/sqflite.dart' show getDatabasesPath;
 
-import '../data/day_label.dart' show dayLabelOf;
 import '../data/db.dart' show LocalDb;
 import '../sync/sync_core.dart';
 import 'strapd_gateway.dart';
@@ -173,7 +172,7 @@ class StrapdSync {
       final cursor = reply['cursor'];
       if (cursor is num) await state.setCursor(cursor.toInt());
 
-      final days = _touchedDays(<SyncChange>[...diff.changes, ...incoming]);
+      final days = rederiveDaysOf(<SyncChange>[...diff.changes, ...incoming]);
 
       await prefs.setInt(kBlockedPref, diff.blockedDeletes);
       await prefs.setInt(
@@ -201,43 +200,6 @@ class StrapdSync {
       // the app's lifetime must not leak one sqlite handle per sync.
       await state?.close();
     }
-  }
-
-  /// Day labels whose derivation depends on a row this round sent or
-  /// received. A delete carries no row, but in the day-keyed tables the day
-  /// is the first key column, and removing a nap or an override changes that
-  /// day just as much as adding one. A deleted session names no day (its key
-  /// is an id); the day keeps its derived values until it is next derived.
-  static Set<String> _touchedDays(Iterable<SyncChange> changes) {
-    final days = <String>{};
-    for (final c in changes) {
-      final row = c.row;
-      if (row == null) {
-        const dayKeyed = {'sleep_override', 'sleep_nap', 'journal_metric'};
-        final d = c.pk.isEmpty ? null : c.pk.first;
-        if (dayKeyed.contains(c.table) && d is String) days.add(d);
-        continue;
-      }
-      if (c.table == 'sleep_override' || c.table == 'sleep_nap') {
-        final d = row['day_id'];
-        if (d is String) days.add(d);
-      } else if (c.table == 'journal_metric') {
-        final d = row['date'];
-        if (d is String) days.add(d);
-      } else if (c.table == 'sessions') {
-        final ts = row['start_ts'];
-        if (ts is num) {
-          // The session's LOCAL start day — the same day-label rule every
-          // other day key in the app follows (data/day_label.dart).
-          days.add(
-            dayLabelOf(
-              DateTime.fromMillisecondsSinceEpoch(ts.toInt() * 1000),
-            ),
-          );
-        }
-      }
-    }
-    return days;
   }
 
   static String _newDeviceId() {
