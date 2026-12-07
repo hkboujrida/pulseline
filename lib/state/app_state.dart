@@ -1229,6 +1229,10 @@ class AppState extends ChangeNotifier {
     final goalBefore = user?['step_goal'];
     user = {...?user, ...fields};
     await prefs.setString(_kProfile, jsonEncode(user));
+    // Stamped so the next sync round hands this edit to strapd (and from it
+    // to the desktop) instead of taking the server's older copy back.
+    await prefs.setInt(
+        StrapdSync.kProfileStampPref, DateTime.now().millisecondsSinceEpoch);
     notifyListeners();
     // Home bakes the step goal into its loaded data and re-reads only on the
     // insights revision; `notifyListeners` alone left its "% of goal", "steps
@@ -2640,6 +2644,15 @@ class AppState extends ChangeNotifier {
   StreamSubscription<SyncRoundResult>? _typedDataSyncSub;
 
   Future<void> _onTypedDataSynced(SyncRoundResult r) async {
+    if (r.profileChanged) {
+      final goalBefore = user?['step_goal'];
+      final raw = (await SharedPreferences.getInstance()).getString(_kProfile);
+      try {
+        if (raw != null) user = (jsonDecode(raw) as Map).cast<String, dynamic>();
+      } catch (_) {/* a corrupt blob leaves the profile as it was */}
+      notifyListeners();
+      if (user?['step_goal'] != goalBefore) bumpInsights();
+    }
     if (r.rederiveDays.isEmpty) return;
     try {
       await rederiveDays(r.rederiveDays);

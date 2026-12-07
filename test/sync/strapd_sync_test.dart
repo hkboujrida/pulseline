@@ -192,4 +192,71 @@ void main() {
     final r = await client(s).round();
     expect(r.rederiveDays, {'2026-12-05'});
   });
+
+  group('profile', () {
+    Future<SharedPreferences> withProfile(Map<String, Object?> m, [int? at]) async {
+      SharedPreferences.setMockInitialValues({
+        StrapdGateway.kUrlPref: 'http://strapd.test:8790',
+        StrapdGateway.kTokenPref: 'tok',
+        StrapdSync.kProfilePref: jsonEncode(m),
+        StrapdSync.kProfileStampPref: ?at,
+      });
+      return SharedPreferences.getInstance();
+    }
+
+    test('the profile goes out with its stamp; an unstamped one counts as 1', () async {
+      await withProfile({'age': 33});
+      final s = FakeServer();
+      await client(s).round();
+      expect(s.requests.single['profile'], {'map': {'age': 33}, 'at_ms': 1});
+    });
+
+    test('no profile here: none is sent', () async {
+      final s = FakeServer();
+      await client(s).round();
+      expect(s.requests.single.containsKey('profile'), isFalse);
+    });
+
+    test('a newer server profile replaces this one and is reported', () async {
+      final prefs = await withProfile({'age': 33}, 1000);
+      final s = FakeServer()
+        ..reply = (req) => {
+              'cursor': 0, 'changes': [], 'conflicts': 0,
+              'profile': {'map': {'age': 34, 'step_goal': 8000}, 'at_ms': 2000},
+            };
+      final r = await client(s).round();
+      expect(r.profileChanged, isTrue);
+      expect(jsonDecode(prefs.getString(StrapdSync.kProfilePref)!), {'age': 34, 'step_goal': 8000});
+      expect(prefs.getInt(StrapdSync.kProfileStampPref), 2000);
+    });
+
+    test('an older server profile is ignored', () async {
+      final prefs = await withProfile({'age': 33}, 5000);
+      final s = FakeServer()
+        ..reply = (req) => {
+              'cursor': 0, 'changes': [], 'conflicts': 0,
+              'profile': {'map': {'age': 20}, 'at_ms': 4000},
+            };
+      final r = await client(s).round();
+      expect(r.profileChanged, isFalse);
+      expect(jsonDecode(prefs.getString(StrapdSync.kProfilePref)!), {'age': 33});
+    });
+
+    test('an edit made here during the round is not overwritten', () async {
+      final prefs = await withProfile({'age': 33}, 1000);
+      final s = FakeServer()
+        ..reply = (req) {
+          // The user saves while the request is in flight.
+          prefs.setString(StrapdSync.kProfilePref, jsonEncode({'age': 35}));
+          prefs.setInt(StrapdSync.kProfileStampPref, 3000);
+          return {
+            'cursor': 0, 'changes': [], 'conflicts': 0,
+            'profile': {'map': {'age': 34}, 'at_ms': 2000},
+          };
+        };
+      final r = await client(s).round();
+      expect(r.profileChanged, isFalse);
+      expect(jsonDecode(prefs.getString(StrapdSync.kProfilePref)!), {'age': 35});
+    });
+  });
 }

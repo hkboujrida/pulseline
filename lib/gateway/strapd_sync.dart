@@ -36,6 +36,7 @@ class SyncRoundResult {
     this.conflicts = 0,
     this.blockedDeletes = 0,
     this.rederiveDays = const <String>{},
+    this.profileChanged = false,
   });
 
   final bool ran;
@@ -48,6 +49,10 @@ class SyncRoundResult {
   /// Day labels whose derivation depends on a row this round sent or
   /// received, for the caller to re-derive.
   final Set<String> rederiveDays;
+
+  /// The server's profile was newer and is now this phone's: AppState
+  /// re-reads it.
+  final bool profileChanged;
 }
 
 class StrapdSync {
@@ -73,6 +78,20 @@ class StrapdSync {
   /// mass-delete guard, for the settings screen's confirm affordance.
   static const kBlockedPref = 'strapd_sync_blocked';
   static const kLastSyncPref = 'strapd_sync_last_ms';
+
+  /// The profile (AppState's `local_profile_json`) and the epoch ms of its
+  /// last change. It is one whole map, not a table: each round sends it with
+  /// its stamp, and strapd answers with its own when that one is newer — an
+  /// edit on the desktop reaches the phone, and the phone's reaches strapd.
+  static const kProfilePref = 'local_profile_json';
+  static const kProfileStampPref = 'local_profile_at_ms';
+
+  /// The stamp to send. A profile this phone has never stamped (written
+  /// before the profile synced) still counts as newer than a server that has
+  /// never had one changed: 1, against the server's 0.
+  static int profileStampOf(SharedPreferences prefs) =>
+      prefs.getInt(kProfileStampPref) ??
+      (prefs.getString(kProfilePref) == null ? 0 : 1);
 
   final _changes = StreamController<SyncRoundResult>.broadcast();
 
@@ -138,6 +157,8 @@ class StrapdSync {
         allowMassDelete: allowMassDelete,
       );
 
+      final rawProfile = prefs.getString(kProfilePref);
+      final sentStamp = profileStampOf(prefs);
       final res = await _http
           .post(
             Uri.parse('$base/v1/sync'),
@@ -149,6 +170,8 @@ class StrapdSync {
               'device_id': deviceId,
               'cursor': await state.cursor ?? 0,
               'changes': [for (final c in diff.changes) c.toJson()],
+              if (rawProfile != null)
+                'profile': {'map': jsonDecode(rawProfile), 'at_ms': sentStamp},
             }),
           )
           .timeout(const Duration(seconds: 60));
@@ -174,6 +197,21 @@ class StrapdSync {
 
       final days = rederiveDaysOf(<SyncChange>[...diff.changes, ...incoming]);
 
+      // The server's profile, only when it is newer than what went out AND
+      // than what is here now: an edit made on this phone during the round
+      // stamped later than the server's copy and must not be overwritten.
+      var profileChanged = false;
+      final prof = reply['profile'];
+      if (prof is Map && prof['map'] is Map && prof['at_ms'] is num) {
+        final at = (prof['at_ms'] as num).toInt();
+        await prefs.reload();
+        if (at > sentStamp && at > profileStampOf(prefs)) {
+          await prefs.setString(kProfilePref, jsonEncode(prof['map']));
+          await prefs.setInt(kProfileStampPref, at);
+          profileChanged = true;
+        }
+      }
+
       await prefs.setInt(kBlockedPref, diff.blockedDeletes);
       await prefs.setInt(
         kLastSyncPref,
@@ -186,6 +224,7 @@ class StrapdSync {
         conflicts: (reply['conflicts'] as num?)?.toInt() ?? 0,
         blockedDeletes: diff.blockedDeletes,
         rederiveDays: days,
+        profileChanged: profileChanged,
       );
       lastRound = result;
       _changes.add(result);
